@@ -91,6 +91,48 @@ if "cost_usd" in catchments.columns:
             ),
             show=False,  # off by default so priority is the headline view
         ).add_to(m)
+
+        # Manual legend pinned to the bottom-left so it doesn't collide with
+        # the priority-class legend that branca auto-renders in the
+        # bottom-right corner. Not draggable like the branca legend, but
+        # placed out of the way.
+        lo = int(cost_series.min())
+        hi = int(cost_series.max())
+        cost_legend_html = f"""
+<div style="
+    position: fixed;
+    bottom: 18px;
+    left: 18px;
+    z-index: 1000;
+    background: rgba(255,255,255,0.94);
+    padding: 8px 10px;
+    border: 1px solid #888;
+    border-radius: 4px;
+    font-family: sans-serif;
+    font-size: 11px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    line-height: 1.3;
+">
+  <div style="font-weight:600; margin-bottom:4px;">
+    Restoration cost ($/catchment)
+  </div>
+  <div style="
+      background: linear-gradient(to right,
+          #fff7ec, #fee8c8, #fdbb84, #e34a33, #7f0000);
+      width: 200px; height: 12px;
+      border: 1px solid #aaa;
+  "></div>
+  <div style="display:flex; justify-content:space-between;
+              margin-top:2px; font-size:10px;">
+    <span>${lo:,}</span>
+    <span>${hi:,}</span>
+  </div>
+  <div style="font-size:9px; color:#666; margin-top:3px; font-style:italic;">
+    toggle "Restoration cost allocation" to display the layer
+  </div>
+</div>
+"""
+        m.get_root().html.add_child(folium.Element(cost_legend_html))
     except Exception as exc:
         print(f"[note] cost choropleth failed ({exc})")
 
