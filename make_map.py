@@ -55,18 +55,42 @@ except Exception as exc:
                "fillOpacity": 0.25, "weight": 0.4},
     )
 
-# Second choropleth: restoration cost allocation ($/catchment). Only added
-# if CBA results were merged in above.
+# Second choropleth: restoration cost allocation ($/catchment).
+# Built manually with folium.GeoJson so we can suppress the legend (the
+# layer name in the control panel already explains it, and a second branca
+# colormap stacks on top of the priority legend in the bottom-right corner).
 if "cost_usd" in catchments.columns:
     try:
-        m.add_data(
-            catchments,
-            column="cost_usd",
-            scheme="Quantiles",
-            k=5,
-            cmap="OrRd",
-            layer_name="Restoration cost allocation ($/catchment)",
+        import folium
+        import branca.colormap as cm
+        cost_series = catchments["cost_usd"].dropna()
+        cost_cmap = cm.LinearColormap(
+            colors=["#fff7ec", "#fee8c8", "#fdbb84", "#e34a33", "#7f0000"],
+            vmin=float(cost_series.min()),
+            vmax=float(cost_series.max()),
         )
+        def _cost_style(feat):
+            v = feat["properties"].get("cost_usd")
+            return {
+                "fillColor": cost_cmap(v) if v is not None else "#cccccc",
+                "color": "black",
+                "weight": 0.3,
+                "fillOpacity": 0.6,
+            }
+        folium.GeoJson(
+            catchments.to_json(),
+            name="Restoration cost allocation ($/catchment)",
+            style_function=_cost_style,
+            tooltip=folium.GeoJsonTooltip(
+                fields=["featureid", "priority_class",
+                        "impervious_pct", "share_acres", "cost_usd"],
+                aliases=["Catchment ID:", "Priority class:",
+                         "Impervious %:", "Acres to restore:",
+                         "Cost ($):"],
+                localize=True, sticky=False,
+            ),
+            show=False,  # off by default so priority is the headline view
+        ).add_to(m)
     except Exception as exc:
         print(f"[note] cost choropleth failed ({exc})")
 
@@ -95,6 +119,10 @@ else:
         flowlines, layer_name="NHD Flowlines",
         style={"color": "#000080", "weight": 1.5, "opacity": 0.9},
     )
+
+# Explicit layer control with `collapsed=False` so the panel is open on load.
+import folium
+folium.LayerControl(collapsed=False, position="topright").add_to(m)
 
 m.to_html(str(OUT))
 print(f">>> Saved {OUT}")
