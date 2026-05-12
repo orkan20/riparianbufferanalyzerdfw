@@ -1,0 +1,101 @@
+"""
+Build the RBA interactive map and save to a standalone HTML file.
+
+Uses leafmap's folium backend (server-side HTML rendering), so this script
+runs end-to-end as a normal Python process - no Jupyter kernel involved.
+The output is a self-contained .html that opens in any browser.
+"""
+from pathlib import Path
+
+import geopandas as gpd
+import leafmap.foliumap as leafmap
+
+HERE = Path(__file__).parent
+OUT  = HERE / "rba_map.html"
+
+print(">>> Loading layers...")
+import pandas as pd
+flowlines  = gpd.read_file(HERE / "flowlines_with_303d.gpkg").to_crs(4326)
+buffer_    = gpd.read_file(HERE / "riparian_buffer_30m.gpkg").to_crs(4326)
+catchments = gpd.read_file(HERE / "catchments_priority.gpkg").to_crs(4326)
+
+# If CBA results exist, merge them into the catchments so we can render a
+# second choropleth coloured by restoration cost allocation.
+cba_path = HERE / "cba_results.csv"
+if cba_path.exists():
+    cba = pd.read_csv(cba_path)
+    catchments = catchments.merge(
+        cba[["featureid", "share_acres", "cost_usd"]],
+        on="featureid", how="left",
+    )
+    print(f"    merged CBA cost columns into catchments")
+
+print(f"    {len(flowlines)} flowlines, {len(buffer_)} buffer, "
+      f"{len(catchments)} catchments")
+
+m = leafmap.Map(center=[33.075, -96.925], zoom=11)
+m.add_basemap("SATELLITE")
+
+# Catchments choropleth by priority class
+try:
+    m.add_data(
+        catchments,
+        column="priority_class",
+        scheme="EqualInterval",
+        k=5,
+        cmap="RdYlGn_r",
+        layer_name="Restoration priority (1-5)",
+    )
+except Exception as exc:
+    print(f"[note] choropleth failed ({exc}); falling back to plain fill")
+    m.add_gdf(
+        catchments,
+        layer_name="Catchments",
+        style={"color": "black", "fillColor": "orange",
+               "fillOpacity": 0.25, "weight": 0.4},
+    )
+
+# Second choropleth: restoration cost allocation ($/catchment). Only added
+# if CBA results were merged in above.
+if "cost_usd" in catchments.columns:
+    try:
+        m.add_data(
+            catchments,
+            column="cost_usd",
+            scheme="Quantiles",
+            k=5,
+            cmap="OrRd",
+            layer_name="Restoration cost allocation ($/catchment)",
+        )
+    except Exception as exc:
+        print(f"[note] cost choropleth failed ({exc})")
+
+# Buffer outline (transparent fill)
+m.add_gdf(
+    buffer_, layer_name="30 m Riparian Buffer",
+    style={"color": "#1f77b4", "fillColor": "#1f77b4",
+           "fillOpacity": 0.0, "weight": 1.5},
+)
+
+# Impaired vs healthy flowlines (if 303d info exists)
+if "impaired" in flowlines.columns:
+    imp     = flowlines[flowlines["impaired"]]
+    healthy = flowlines[~flowlines["impaired"]]
+    if len(imp):
+        m.add_gdf(
+            imp, layer_name=f"303(d) Impaired flowlines ({len(imp)})",
+            style={"color": "#d62728", "weight": 3, "opacity": 0.95},
+        )
+    m.add_gdf(
+        healthy, layer_name=f"NHD Flowlines ({len(healthy)})",
+        style={"color": "#000080", "weight": 1.5, "opacity": 0.9},
+    )
+else:
+    m.add_gdf(
+        flowlines, layer_name="NHD Flowlines",
+        style={"color": "#000080", "weight": 1.5, "opacity": 0.9},
+    )
+
+m.to_html(str(OUT))
+print(f">>> Saved {OUT}")
+print(f"Open it: file:///{OUT.resolve().as_posix()}")
